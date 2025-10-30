@@ -1,69 +1,297 @@
-import re
+from __future__ import annotations
+
+from enum import Enum, auto
+from dataclasses import dataclass
+from typing import List, Optional
 
 
+class TokenType(Enum):
+    EQUAL = auto()
+    LPAREN = auto()
+    RPAREN = auto()
+    LSQUARE = auto()
+    RSQUARE = auto()
+    LBRACE = auto()
+    RBRACE = auto()
+    LINK = auto()
+    COMMENT = auto()
+    STRING = auto()
+    FLOAT = auto()
+    INTEGER = auto()
+    BOOLEAN = auto()
+    IDENTIFIER = auto()
+    EOF = auto()
+
+
+@dataclass(frozen=True)
 class Token:
-    def __init__(self, type_, value, line, column):
-        self.type = type_
-        self.value = value
-        self.line = line
-        self.column = column
+    type: TokenType
+    value: str
+    start_line: int
+    start_column: int
+    end_line: int
+    end_column: int
 
-    def __repr__(self):
-        return f"Token({self.type}, {repr(self.value)}, line={self.line}, col={self.column})"
+    def __repr__(self) -> str:
+        return (
+            f"Token({self.type.name}, {repr(self.value)}, "
+            f"start_line={self.start_line}, end_line={self.end_line}, "
+            f"start_column={self.start_column}, end_column={self.end_column})"
+        )
 
 
 class Lexer:
-    TOKEN_SPEC = (
-        ("IDENTIFIER", r"[A-Za-z_][A-Za-z0-9_]*"),
-        ("INTEGER", r"\b\d(?:_?\d)*\b"),
-        ("FLOAT", r"(?<![A-Za-z0-9_])\d(?:_?\d)*\.(?:\d(?:_?\d)*)(?![A-Za-z0-9_])"),
-        (
-            "STRING",
-            r'(?:"""(?:[^"\\]|\\.|"(?!"")|""(?!""))*"""|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')',
-        ),
-        ("BOOLEAN", r"\b(?:true|false)\b"),
-        ("HOOK", r"::"),
-        ("LPAREN", r"\("),
-        ("RPAREN", r"\)"),
-        ("LBRACE", r"\{"),
-        ("RBRACE", r"\}"),
-        ("COMMA", r","),
-        ("SEMICOLON", r";"),
-        ("NEWLINE", r"\n"),
-        ("COMMENT", r"#.*"),
-    )
+    def __init__(self, code: str) -> None:
+        self.code: str = code
+        self.line: int = 1
+        self.column: int = 1
+        self.position: int = 0
+        self.tokens: List[Token] = []
 
-    def __init__(self, code):
-        self.code = code
-        self.tokens = []
-        self.line = 1
-        self.column = 1
+    def peek(self, offset: int = 0) -> Optional[str]:
+        position: int = self.position + offset
+        return None if position >= len(self.code) else self.code[position]
 
-        self.master_re = re.compile(
-            "|".join(f"(?P<{name}>{pattern})" for name, pattern in self.TOKEN_SPEC)
-        )
-
-    def tokenize(self):
-        for match in self.master_re.finditer(self.code):
-            kind = match.lastgroup
-            value = match.group()
-            column = match.start() - self.code.rfind("\n", 0, match.start())
-
-            if kind == "INTEGER":
-                value = int(value.replace("_", ""))
-            elif kind == "FLOAT":
-                value = float(value.replace("_", ""))
-            elif kind == "STRING":
-                value = str(value)
-            elif kind == "NEWLINE":
+    def advance(self, steps: int = 1) -> Optional[str]:
+        character: Optional[str] = None
+        for _ in range(steps):
+            if self.position >= len(self.code):
+                return None
+            character = self.code[self.position]
+            self.position += 1
+            if character == "\n":
                 self.line += 1
                 self.column = 1
+            else:
+                self.column += 1
+        return character
+
+    def emit(
+        self,
+        token_type: TokenType,
+        value: str,
+        start_line: int,
+        start_column: int,
+        end_line: int,
+        end_column: int,
+    ) -> None:
+        self.tokens.append(
+            Token(token_type, value, start_line, start_column, end_line, end_column)
+        )
+
+    def tokenize(self) -> List[Token]:
+        self.tokens: List[Token] = []
+
+        while (character := self.peek()) is not None:
+            if character in " \t\r":
+                self.advance()
                 continue
-            elif kind == "COMMENT":
+            if character == "\n":
+                self.advance()
                 continue
 
-            token = Token(kind, value, self.line, column)
-            self.tokens.append(token)
+            start_line, start_column = self.line, self.column
 
-        self.tokens.append(Token("EOF", "", self.line, self.column))
+            if character == "=":
+                self.advance()
+                self.emit(
+                    TokenType.EQUAL,
+                    "=",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character == "(":
+                self.advance()
+                self.emit(
+                    TokenType.LPAREN,
+                    "(",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character == ")":
+                self.advance()
+                self.emit(
+                    TokenType.RPAREN,
+                    ")",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character == "[":
+                self.advance()
+                self.emit(
+                    TokenType.LSQUARE,
+                    "[",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character == "]":
+                self.advance()
+                self.emit(
+                    TokenType.RSQUARE,
+                    "]",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character == "{":
+                self.advance()
+                self.emit(
+                    TokenType.LBRACE,
+                    "{",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character == "}":
+                self.advance()
+                self.emit(
+                    TokenType.RBRACE,
+                    "}",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character == ":" and self.peek(1) == ":":
+                self.advance(2)
+                self.emit(
+                    TokenType.LINK,
+                    "::",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character == "#":
+                while self.peek() not in (None, "\n"):
+                    self.advance()
+                continue
+            if character in ('"', "'"):
+                self.advance()
+                value_characters: List[str] = []
+                while True:
+                    current_character: Optional[str] = self.peek()
+                    if current_character is None:
+                        raise SyntaxError(
+                            f"Unterminated string at line {start_line}, column {start_column}"
+                        )
+                    if current_character == "\\":
+                        escape_character: Optional[str] = self.advance()
+                        if escape_character is None:
+                            raise SyntaxError(
+                                f"Invalid escape as EOF at line {self.line}, column {self.column}"
+                            )
+                        escape_map = {
+                            '"': '"',
+                            "'": "'",
+                            "n": "\n",
+                            "t": "\t",
+                            "r": "\r",
+                            "\\": "\\",
+                        }
+                        value_characters.append(
+                            escape_map.get(escape_character, escape_character)
+                        )
+                        self.advance()
+                    elif current_character == "\n":
+                        self.advance()
+                        continue
+                    elif current_character == character:
+                        self.advance()
+                        self.emit(
+                            TokenType.STRING,
+                            "".join(value_characters),
+                            start_line,
+                            start_column,
+                            self.line,
+                            self.column - 1,
+                        )
+                        break
+                    value_characters.append(current_character)
+                    self.advance()
+                continue
+            if character.isdigit():
+                value_characters: List[str] = []
+                has_floating_point: bool = False
+                while (current_character := self.peek()) is not None and (
+                    current_character.isdigit() or current_character == "."
+                ):
+                    if current_character == ".":
+                        if has_floating_point:
+                            break
+                        has_floating_point: bool = True
+                    value_characters.append(current_character)
+                    self.advance()
+                value: str = "".join(value_characters)
+                if has_floating_point:
+                    if value_characters[-1] == ".":
+                        raise SyntaxError(
+                            f"Invalid floating point '{value}' at line {self.line}, column {self.column}"
+                        )
+                    self.emit(
+                        TokenType.FLOAT,
+                        value,
+                        start_line,
+                        start_column,
+                        self.line,
+                        self.column - 1,
+                    )
+                    break
+                self.emit(
+                    TokenType.INTEGER,
+                    value,
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character.isalpha() or character == "_":
+                value_characters: List[str] = []
+                while (current_character := self.peek()) is not None and (
+                    current_character.isalnum() or current_character == "_"
+                ):
+                    value_characters.append(current_character)
+                    self.advance()
+                value: str = "".join(value_characters)
+                if value in ("true", "false"):
+                    self.emit(
+                        TokenType.BOOLEAN,
+                        value,
+                        start_line,
+                        start_column,
+                        self.line,
+                        self.column - 1,
+                    )
+                self.emit(
+                    TokenType.IDENTIFIER,
+                    value,
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            raise SyntaxError(
+                f"Unexpected character '{character}' at line {self.line}, column {self.column}"
+            )
+        self.emit(TokenType.EOF, "", self.line, self.column, self.line, self.column)
         return self.tokens
