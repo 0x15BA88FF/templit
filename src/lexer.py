@@ -26,6 +26,7 @@ class TokenType(Enum):
     STRING = auto()
     FLOAT = auto()
     INTEGER = auto()
+    NULL = auto()
     BOOLEAN = auto()
     # PATH = auto()
     IDENTIFIER = auto()
@@ -366,7 +367,16 @@ class Lexer:
                     value_characters.append(current_character)
                     self.advance()
                 value: str = "".join(value_characters)
-                if value in ("true", "false"):
+                if value == "null":
+                    self.emit(
+                        TokenType.NULL,
+                        value,
+                        start_line,
+                        start_column,
+                        self.line,
+                        self.column - 1,
+                    )
+                elif value in ("true", "false"):
                     self.emit(
                         TokenType.BOOLEAN,
                         value,
