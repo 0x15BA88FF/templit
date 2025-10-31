@@ -375,14 +375,15 @@ class Lexer:
                         self.line,
                         self.column - 1,
                     )
-                self.emit(
-                    TokenType.IDENTIFIER,
-                    value,
-                    start_line,
-                    start_column,
-                    self.line,
-                    self.column - 1,
-                )
+                else:
+                    self.emit(
+                        TokenType.IDENTIFIER,
+                        value,
+                        start_line,
+                        start_column,
+                        self.line,
+                        self.column - 1,
+                    )
                 continue
             invalid_char = self.peek() or ""
             if self.strict:
