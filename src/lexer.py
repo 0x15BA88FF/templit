@@ -4,9 +4,11 @@ from enum import Enum, auto
 from dataclasses import dataclass
 from typing import List, Optional
 
+from .utils.formatter import Formatter, get_formatter
 from .utils.reporter import Reporter, ReportType, ReportLevel, get_reporter
 
 
+fmt: Formatter = get_formatter()
 reporter: Reporter = get_reporter()
 
 
@@ -233,11 +235,17 @@ class Lexer:
                                 start_line,
                                 start_column,
                                 self.line,
-                                self.column - 1,
+                                self.column,
                                 None,
-                                [f"An end of string character '{character}'"],
-                                [f"Close the string with a '{character}'"],
+                                [f"An end of string character `{character}`"],
+                                [
+                                    f"Close the string with a `{character}`",
+                                ],
+                                [
+                                    f"Strings could either be single or multi-lined, be careful were you terminate them",
+                                ],
                             )
+                            break
                         self.emit(
                             TokenType.INVALID,
                             f"{character}{"".join(value_characters)}",
@@ -247,8 +255,9 @@ class Lexer:
                             self.column - 1,
                         )
                         break
-                    if current_character == "\\":
-                        escape_character: Optional[str] = self.advance()
+                    elif current_character == "\\":
+                        self.advance()
+                        escape_character: Optional[str] = self.peek()
                         escape_map = {
                             '"': '"',
                             "'": "'",
@@ -257,41 +266,49 @@ class Lexer:
                             "r": "\r",
                             "\\": "\\",
                         }
-                        if (
-                            escape_character is None
-                            or escape_character not in escape_map.keys()
-                        ):
+                        if escape_character is None:
+                            if self.strict:
+                                reporter.report(
+                                    ReportType.SYNTAX,
+                                    ReportLevel.ERROR,
+                                    "Unexpected EOF after escape character",
+                                    self.line,
+                                    self.column - 1,
+                                    self.line,
+                                    self.column,
+                                    None,
+                                    [
+                                        f"A valid escape character: {', '.join(escape_map.keys())}"
+                                    ],
+                                    [
+                                        "Use a valid escape character and end the string",
+                                    ],
+                                )
+                            break
+                        elif escape_character not in escape_map.keys():
                             if self.strict:
                                 reporter.report(
                                     ReportType.SYNTAX,
                                     ReportLevel.WARNING,
                                     "Unsupported escape sequence in string value",
-                                    start_line,
-                                    start_column,
                                     self.line,
                                     self.column - 1,
+                                    self.line,
+                                    self.column,
                                     None,
                                     [
-                                        f"A valid escape character: [ {', '.join(escape_map.keys())} ]",
-                                        "A backslash character '\\' ",
+                                        f"A valid escape character: {', '.join(escape_map.keys())}",
                                     ],
                                     [
                                         "Use a valid escape character",
-                                        "Add an additional backslash to escape '\\'",
                                     ],
                                 )
-                            self.emit(
-                                TokenType.INVALID,
-                                f"{character}{"".join(value_characters)}",
-                                start_line,
-                                start_column,
-                                self.line,
-                                self.column - 1,
+                                continue
+                            value_characters.extend(["\\", escape_character])
+                        else:
+                            value_characters.append(
+                                escape_map.get(escape_character, escape_character)
                             )
-                            break
-                        value_characters.append(
-                            escape_map.get(escape_character, escape_character)
-                        )
                         self.advance()
                     elif current_character == "\n":
                         self.advance()
@@ -370,7 +387,21 @@ class Lexer:
                     self.column - 1,
                 )
                 continue
-            invalid_char = self.advance() or ""
+            invalid_char = self.peek() or ""
+            if self.strict:
+                reporter.report(
+                    ReportType.SYNTAX,
+                    ReportLevel.ERROR,
+                    f"Invalid character `invalid_char`",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column,
+                    None,
+                    [],
+                    ["Remove the character"],
+                )
+                break
             self.emit(
                 TokenType.INVALID,
                 invalid_char,
@@ -382,11 +413,3 @@ class Lexer:
             continue
         self.emit(TokenType.EOF, "", self.line, self.column, self.line, self.column)
         return self.tokens
-
-
-if __name__ == "__main__":
-    code = """hello world"""
-    lexer = Lexer(code, strict=True, keep_trivia=False)
-    tokens = lexer.tokenize()
-    for token in tokens:
-        print(token)
