@@ -4,9 +4,15 @@ from enum import Enum, auto
 from dataclasses import dataclass
 from typing import List, Optional
 
+from .utils.reporter import Reporter, ReportType, ReportLevel, get_reporter
+
+
+reporter: Reporter = get_reporter()
+
 
 class TokenType(Enum):
     EQUAL = auto()
+    COMMA = auto()
     LPAREN = auto()
     RPAREN = auto()
     LSQUARE = auto()
@@ -19,7 +25,9 @@ class TokenType(Enum):
     FLOAT = auto()
     INTEGER = auto()
     BOOLEAN = auto()
+    # PATH = auto()
     IDENTIFIER = auto()
+    INVALID = auto()
     EOF = auto()
 
 
@@ -41,8 +49,12 @@ class Token:
 
 
 class Lexer:
-    def __init__(self, code: str) -> None:
+    def __init__(
+        self, code: str, strict: bool = True, keep_trivia: bool = False
+    ) -> None:
         self.code: str = code
+        self.strict = strict
+        self.keep_trivia = keep_trivia
         self.line: int = 1
         self.column: int = 1
         self.position: int = 0
@@ -97,6 +109,17 @@ class Lexer:
                 self.emit(
                     TokenType.EQUAL,
                     "=",
+                    start_line,
+                    start_column,
+                    self.line,
+                    self.column - 1,
+                )
+                continue
+            if character == ",":
+                self.advance()
+                self.emit(
+                    TokenType.COMMA,
+                    ",",
                     start_line,
                     start_column,
                     self.line,
@@ -181,8 +204,20 @@ class Lexer:
                 )
                 continue
             if character == "#":
-                while self.peek() not in (None, "\n"):
+                self.advance()
+                value_characters: List[str] = ["# "]
+                while (current := self.peek()) not in (None, "\n"):
+                    value_characters.append(current)
                     self.advance()
+                if self.keep_trivia:
+                    self.emit(
+                        TokenType.COMMENT,
+                        "".join(value_characters),
+                        start_line,
+                        start_column,
+                        self.line,
+                        self.column - 1,
+                    )
                 continue
             if character in ('"', "'"):
                 self.advance()
@@ -190,15 +225,30 @@ class Lexer:
                 while True:
                     current_character: Optional[str] = self.peek()
                     if current_character is None:
-                        raise SyntaxError(
-                            f"Unterminated string at line {start_line}, column {start_column}"
+                        if self.strict:
+                            reporter.report(
+                                ReportType.SYNTAX,
+                                ReportLevel.ERROR,
+                                "Unterminated string value",
+                                start_line,
+                                start_column,
+                                self.line,
+                                self.column - 1,
+                                None,
+                                [f"An end of string character '{character}'"],
+                                [f"Close the string with a '{character}'"],
+                            )
+                        self.emit(
+                            TokenType.INVALID,
+                            f"{character}{"".join(value_characters)}",
+                            start_line,
+                            start_column,
+                            self.line,
+                            self.column - 1,
                         )
+                        break
                     if current_character == "\\":
                         escape_character: Optional[str] = self.advance()
-                        if escape_character is None:
-                            raise SyntaxError(
-                                f"Invalid escape as EOF at line {self.line}, column {self.column}"
-                            )
                         escape_map = {
                             '"': '"',
                             "'": "'",
@@ -207,6 +257,38 @@ class Lexer:
                             "r": "\r",
                             "\\": "\\",
                         }
+                        if (
+                            escape_character is None
+                            or escape_character not in escape_map.keys()
+                        ):
+                            if self.strict:
+                                reporter.report(
+                                    ReportType.SYNTAX,
+                                    ReportLevel.WARNING,
+                                    "Unsupported escape sequence in string value",
+                                    start_line,
+                                    start_column,
+                                    self.line,
+                                    self.column - 1,
+                                    None,
+                                    [
+                                        f"A valid escape character: [ {', '.join(escape_map.keys())} ]",
+                                        "A backslash character '\\' ",
+                                    ],
+                                    [
+                                        "Use a valid escape character",
+                                        "Add an additional backslash to escape '\\'",
+                                    ],
+                                )
+                            self.emit(
+                                TokenType.INVALID,
+                                f"{character}{"".join(value_characters)}",
+                                start_line,
+                                start_column,
+                                self.line,
+                                self.column - 1,
+                            )
+                            break
                         value_characters.append(
                             escape_map.get(escape_character, escape_character)
                         )
@@ -243,9 +325,7 @@ class Lexer:
                 value: str = "".join(value_characters)
                 if has_floating_point:
                     if value_characters[-1] == ".":
-                        raise SyntaxError(
-                            f"Invalid floating point '{value}' at line {self.line}, column {self.column}"
-                        )
+                        value_characters.append("0")
                     self.emit(
                         TokenType.FLOAT,
                         value,
@@ -290,8 +370,23 @@ class Lexer:
                     self.column - 1,
                 )
                 continue
-            raise SyntaxError(
-                f"Unexpected character '{character}' at line {self.line}, column {self.column}"
+            invalid_char = self.advance() or ""
+            self.emit(
+                TokenType.INVALID,
+                invalid_char,
+                start_line,
+                start_column,
+                self.line,
+                self.column - 1,
             )
+            continue
         self.emit(TokenType.EOF, "", self.line, self.column, self.line, self.column)
         return self.tokens
+
+
+if __name__ == "__main__":
+    code = """hello world"""
+    lexer = Lexer(code, strict=True, keep_trivia=False)
+    tokens = lexer.tokenize()
+    for token in tokens:
+        print(token)
