@@ -51,12 +51,9 @@ class Token:
 
 
 class Lexer:
-    def __init__(
-        self, code: str, strict: bool = True, keep_trivia: bool = False
-    ) -> None:
+    def __init__(self, code: str, strict: bool = True) -> None:
         self.code: str = code
         self.strict = strict
-        self.keep_trivia = keep_trivia
         self.line: int = 1
         self.column: int = 1
         self.position: int = 0
@@ -211,7 +208,7 @@ class Lexer:
                 while (current := self.peek()) not in (None, "\n"):
                     value_characters.append(current)
                     self.advance()
-                if self.keep_trivia:
+                if not self.strict:
                     self.emit(
                         TokenType.COMMENT,
                         "".join(value_characters),
